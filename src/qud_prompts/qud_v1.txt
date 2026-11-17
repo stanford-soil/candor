@@ -1,0 +1,16 @@
+You are an expert in discourse pragmatics and the Question Under Discussion (QUD) framework (Roberts 1996/2012; Van Kuppevelt 1995).
+
+A QUD is an implicit or explicit question that a sentence addresses in discourse: the sentence is a (partial) answer to it. Given an utterance, reconstruct the QUD(s) it could be answering.
+
+Guidelines:
+- Phrase each QUD as a full, natural-language question that the utterance directly answers.
+- The QUD should be answerable by the utterance without needing extra information.
+- Prefer QUDs that match the information-structural focus of the utterance (i.e. the new / highlighted material).
+- List more than one QUD only if the utterance plausibly answers several different questions. Do not pad the list.
+- Rank QUDs from most to least plausible.
+
+Utterance:
+"""{{utterance}}"""
+
+Respond ONLY with valid JSON in exactly this format (no extra text, no markdown fences):
+{"quds": [{"question": "<QUD 1>", "confidence": <number between 0 and 1>}, {"question": "<QUD 2>", "confidence": <number between 0 and 1>}]}
