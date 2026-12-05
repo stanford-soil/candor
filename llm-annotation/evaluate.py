@@ -14,7 +14,7 @@ reference (see metrics.py):
 
 Usage:
     export CANDOR_DATA_DIR=/path/to/candor-data
-    python evaluate.py --split dev --foote --llm outputs/llm/claude-opus-5-5/topic_boundaries_v2_graded
+    python evaluate.py --split dev --foote --llm outputs/llm/claude-opus-5-5/topic_boundaries
 """
 
 from __future__ import annotations
@@ -49,8 +49,9 @@ def foote_scores(transcript_ids, kernel: int = 4, slide: int = 4) -> dict[str, d
             for t in transcript_ids}
 
 
-def evaluate(human, methods, tolerance: int = 1, n_random: int = 20) -> pd.DataFrame:
+def evaluate(human, methods, tolerance: int = 1, n_random: int = 20, threshold: float | None = None) -> pd.DataFrame:
     rows = []
+    thr = {} if threshold is None else {"threshold": threshold}
     for tid, by_ann in human.items():
         if len(by_ann) < 2:
             continue  # need at least one other annotator for the human ceiling
@@ -63,7 +64,7 @@ def evaluate(human, methods, tolerance: int = 1, n_random: int = 20) -> pd.DataF
             for name, preds in methods.items():
                 if tid in preds:
                     rows.append({"transcript_id": tid, "reference": ann, "method": name,
-                                 **score(preds[tid], ref, turns, tolerance)})
+                                 **score(preds[tid], ref, turns, tolerance, **thr)})
             rng = random.Random(f"{tid}-{ann}")
             rand = [score({t: rng.random() for t in turns}, ref, turns, tolerance) for _ in range(n_random)]
             rows.append({"transcript_id": tid, "reference": ann, "method": "random",
@@ -90,6 +91,7 @@ def main() -> None:
     ap.add_argument("--foote-kernel", type=int, default=4)
     ap.add_argument("--tolerance", type=int, default=1)
     ap.add_argument("--split", choices=["dev", "test", "all"], default="dev")
+    ap.add_argument("--threshold", type=float, default=None, help="confidence cutoff for F1, Pk and WindowDiff (default: metrics.DEFAULT_THRESHOLD)")
     ap.add_argument("--out", default="outputs/eval/results.csv")
     args = ap.parse_args()
 
@@ -103,7 +105,7 @@ def main() -> None:
         methods[f"foote (kernel {args.foote_kernel})"] = foote_scores(
             [t for t, v in human.items() if len(v) > 1], kernel=args.foote_kernel)
 
-    df = evaluate(human, methods, args.tolerance)
+    df = evaluate(human, methods, args.tolerance, threshold=args.threshold)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(args.out, index=False)
     print(f"split={args.split}  tolerance=±{args.tolerance} turns")

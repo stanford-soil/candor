@@ -16,7 +16,9 @@ The transcripts and annotation files are on the SANLab Google Drive
 from __future__ import annotations
 
 import ast
+import math
 import os
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -38,15 +40,49 @@ def load_transcript(transcript_id: str, root: Path | None = None) -> pd.DataFram
     return df[["turn_id", "speaker", "start", "stop", "utterance"]]
 
 
-def format_transcript(turns: pd.DataFrame) -> str:
-    """Render turns as '[turn_id] Speaker A: utterance', with speakers anonymized."""
+def _split_turn(text: str, n_parts: int) -> list[str]:
+    """Split a turn's text at sentence ends into about n_parts chunks of similar length."""
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s]
+    if n_parts <= 1 or len(sentences) <= 1:
+        return [text]
+    target = math.ceil(sum(len(s.split()) for s in sentences) / n_parts)
+    parts, chunk, count = [], [], 0
+    for s in sentences:
+        wc = len(s.split())
+        if chunk and count + wc > target:
+            parts.append(" ".join(chunk))
+            chunk, count = [s], wc
+        else:
+            chunk.append(s)
+            count += wc
+    if chunk:
+        parts.append(" ".join(chunk))
+    return parts
+
+
+def format_transcript(turns: pd.DataFrame, segment_seconds: float | None = None) -> str:
+    """Render turns as '[turn_id] Speaker A: utterance', with speakers anonymized.
+
+    With segment_seconds, turns longer than that are split at sentence ends into
+    parts labeled '[turn_id.1]', '[turn_id.2]', ..., so that a topic change inside
+    a long turn can be located. Shorter turns keep a plain '[turn_id]' label.
+    """
     labels = {}
     lines = []
     for row in turns.itertuples(index=False):
         if row.speaker not in labels:
             labels[row.speaker] = "AB"[len(labels)] if len(labels) < 2 else f"S{len(labels)}"
         text = " ".join(str(row.utterance).split())
-        lines.append(f"[{row.turn_id}] Speaker {labels[row.speaker]}: {text}")
+        speaker = f"Speaker {labels[row.speaker]}"
+        n_parts = 1
+        if segment_seconds:
+            n_parts = max(1, math.ceil((row.stop - row.start) / segment_seconds))
+        parts = _split_turn(text, n_parts)
+        if len(parts) == 1:
+            lines.append(f"[{row.turn_id}] {speaker}: {text}")
+        else:
+            for k, part in enumerate(parts, start=1):
+                lines.append(f"[{row.turn_id}.{k}] {speaker}: {part}")
     return "\n".join(lines)
 
 

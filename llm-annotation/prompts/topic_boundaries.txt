@@ -1,0 +1,25 @@
+You will read a transcript of a video call between two people who had not met before. Each line is one turn, written as:
+
+[turn_id] Speaker A/B: utterance
+
+Long turns are divided into numbered parts so that a change of topic inside a long turn can be located. The parts of turn 57, for example, are written [57.1], [57.2] and so on, and together they make up what one speaker said before the other spoke.
+
+We want to find where the conversation changes topic, that is, the points at which the speakers move from talking about one subject to talking about another. Different people judging the same conversation agree on clear shifts (for example, from where someone lives to what they do for work) but disagree on smaller ones (for example, from a job in general to one coworker, or from a trip to one event on it). Careful readers differ mainly in how many of these smaller shifts they mark, so include them, with lower confidence, rather than leaving them out. A speaker can also change topic partway through a long turn, for example by finishing an answer and then raising something new; when that happens, give the part where the new topic begins.
+
+List every point where a new topic could reasonably be said to begin, including weaker or more debatable shifts. For each, give:
+
+- turn_id: the label in brackets of the turn or part where the new topic begins (the first one that is about the new topic, which is often a question), written exactly as it appears, for example "57" or "57.2"
+- confidence: a number from 0 to 1 for how clearly this begins a new topic. Use values near 1 for shifts that almost anyone would mark, values near 0.5 for shifts that about half of careful readers would mark, and values near 0.1 for shifts that only a few would mark.
+- new_topic: a one- or two-word label for the topic the conversation moves to
+
+The conversation begins with the topic "Starting the Call". Do not list the first turn. Turns that are not listed are treated as confidence 0.
+
+Return only a JSON list, in the order the turns occur:
+
+[{"turn_id": "<label>", "confidence": <number>, "new_topic": "<label>"}]
+
+Use only labels that appear in the transcript.
+
+Transcript:
+
+{transcript}

@@ -21,6 +21,10 @@ from __future__ import annotations
 
 from typing import Iterable, Sequence
 
+# Confidence cutoff for binary metrics. 0.4 makes the LLM mark about as many
+# boundaries as the average annotator on the dev split (19 vs 17-18 per transcript).
+DEFAULT_THRESHOLD = 0.4
+
 
 def _positions(boundaries: Iterable[int], turns: Sequence[int]) -> list[int]:
     index = {t: i for i, t in enumerate(turns)}
@@ -111,7 +115,7 @@ def top_k(scores: dict[int, float], k: int, turns: Sequence[int]) -> set[int]:
 
 
 def score(scores: dict[int, float], ref: set[int], turns: Sequence[int], tolerance: int = 1,
-          threshold: float = 0.5) -> dict:
+          threshold: float = DEFAULT_THRESHOLD) -> dict:
     binary = {t for t, v in scores.items() if v >= threshold}
     own = boundary_f1(binary, ref, turns, tolerance)
     return {
