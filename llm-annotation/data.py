@@ -59,8 +59,12 @@ def _annotator_id(raw) -> str:
         return str(raw)
 
 
-def load_human_annotations(paths: list[Path] | None = None) -> pd.DataFrame:
-    """Human topic boundaries: one row per (transcript_id, annotator, turn_id)."""
+def load_human_annotations(paths: list[Path] | None = None, keep_text: bool = False) -> pd.DataFrame:
+    """Human topic boundaries as recorded by the annotation interface.
+
+    Note: turn_id here is the interface's numbering, not the transcript's.
+    Use load_aligned_annotations() for anything that compares against transcripts.
+    """
     if paths is None:
         ann = data_dir() / "annotations"
         paths = sorted(ann.glob("dense_subset*.csv"))
@@ -72,7 +76,56 @@ def load_human_annotations(paths: list[Path] | None = None) -> pd.DataFrame:
     df["turn_id"] = df["turn_id"].astype(int)
     # An annotator who re-labels a turn keeps only their latest label.
     df = df.sort_values("time").drop_duplicates(["transcript_id", "annotator", "turn_id"], keep="last")
-    return df[["transcript_id", "annotator", "turn_id", "previous_topic", "new_topic"]]
+    cols = ["transcript_id", "annotator", "turn_id", "previous_topic", "new_topic"]
+    return df[cols + (["utterance"] if keep_text else [])]
+
+
+def _norm(s) -> str:
+    return " ".join(str(s).lower().split())
+
+
+def align_to_transcript(ann: pd.DataFrame, turns: pd.DataFrame, min_similarity: float = 0.8) -> pd.DataFrame:
+    """Re-key annotations to the transcript's turn_ids by matching utterance text.
+
+    The annotation interface numbered turns differently from
+    transcript_backbiter_transformed_noLine1.csv (the gap grows over a
+    conversation), so annotation turn_ids cannot be used directly. Each annotated
+    utterance is mapped to the transcript turn whose text matches best. Matches
+    below `min_similarity`, and very short utterances that could match many turns,
+    are dropped.
+    """
+    import difflib
+
+    texts = [_norm(u)[:120] for u in turns["utterance"].fillna("")]
+    ids = turns["turn_id"].astype(int).tolist()
+    rows = []
+    for r in ann.itertuples(index=False):
+        q = _norm(r.utterance)[:120]
+        if len(q.split()) < 3:
+            continue
+        sims = [difflib.SequenceMatcher(None, q, t).ratio() for t in texts]
+        best = max(range(len(sims)), key=sims.__getitem__)
+        if sims[best] >= min_similarity:
+            d = r._asdict()
+            d["turn_id"] = ids[best]
+            d["match_similarity"] = sims[best]
+            rows.append(d)
+    return pd.DataFrame(rows, columns=list(ann.columns) + ["match_similarity"])
+
+
+def load_aligned_annotations(root: Path | None = None) -> pd.DataFrame:
+    """Human boundaries keyed to transcript turn_ids, for transcripts available locally."""
+    root = root or data_dir()
+    raw = load_human_annotations(sorted((root / "annotations").glob("dense_subset*.csv")), keep_text=True)
+    out = []
+    for tid, g in raw.groupby("transcript_id"):
+        try:
+            turns = load_transcript(tid, root)
+        except FileNotFoundError:
+            continue
+        out.append(align_to_transcript(g, turns))
+    df = pd.concat(out, ignore_index=True)
+    return df.drop_duplicates(["transcript_id", "annotator", "turn_id"])
 
 
 def boundaries_by_annotator(df: pd.DataFrame) -> dict[str, dict[str, set[int]]]:

@@ -1,14 +1,20 @@
-"""Boundary-agreement metrics for topic segmentation.
+"""Metrics for comparing topic-boundary methods with human annotations.
 
-Boundaries are sets of turn_ids where a new topic begins. A conversation is the
-ordered list of its turn_ids.
+We treat topic transitions as a latent property of each turn and each human
+annotator as a noisy measurement of it: annotators broadly agree on where
+shifts happen but differ in how many they mark (their threshold). So the main
+metrics do not depend on how many boundaries a method marks:
 
-- boundary_f1: precision/recall/F1 where a predicted boundary counts as a hit
-  if it falls within `tolerance` turns of an unmatched reference boundary
-  (one-to-one matching).
-- pk / windowdiff: standard segmentation errors (Beeferman et al., 1999;
-  Pevzner & Hearst, 2002). Lower is better. Window size defaults to half the
-  mean reference segment length.
+- auc: how well a method's graded score for each turn separates turns a
+  held-out annotator marked (within +/- tolerance turns) from turns they did
+  not. 0.5 is chance.
+- count_matched_f1: take the method's top-k turns, where k is the held-out
+  annotator's own number of boundaries, and compute boundary F1 with tolerance.
+
+Binary metrics (boundary F1 at the method's own count, Pk, WindowDiff) are kept
+for comparison with the segmentation literature.
+
+Scores are dicts {turn_id: score}; turns not in the dict score 0.
 """
 
 from __future__ import annotations
@@ -69,8 +75,53 @@ def windowdiff(pred: Iterable[int], ref: Iterable[int], turns: Sequence[int], k:
     return errors / n
 
 
-def score(pred, ref, turns, tolerance: int = 1) -> dict:
-    out = boundary_f1(pred, ref, turns, tolerance)
-    out["pk"] = pk(pred, ref, turns)
-    out["windowdiff"] = windowdiff(pred, ref, turns)
-    return out
+def _smoothed(scores: dict[int, float], turns: Sequence[int], tolerance: int) -> list[float]:
+    """Max score within +/- tolerance turns, so a near miss is not scored as a miss."""
+    raw = [scores.get(t, 0.0) for t in turns]
+    n = len(raw)
+    return [max(raw[max(0, i - tolerance):min(n, i + tolerance + 1)]) for i in range(n)]
+
+
+def auc(scores: dict[int, float], ref: Iterable[int], turns: Sequence[int], tolerance: int = 1) -> float:
+    """Probability that a turn the reference marked outscores a turn it did not (ties count half)."""
+    s = _smoothed(scores, turns, tolerance)
+    pos_idx = set(_positions(ref, turns))
+    pos = [s[i] for i in pos_idx]
+    neg = [s[i] for i in range(len(turns)) if i not in pos_idx]
+    if not pos or not neg:
+        return float("nan")
+    # rank-based (Mann-Whitney) computation
+    allv = sorted((v, lab) for v, lab in [(v, 1) for v in pos] + [(v, 0) for v in neg])
+    ranks, i = {}, 0
+    rank_sum = 0.0
+    while i < len(allv):
+        j = i
+        while j < len(allv) and allv[j][0] == allv[i][0]:
+            j += 1
+        avg = (i + j + 1) / 2
+        rank_sum += avg * sum(lab for _, lab in allv[i:j])
+        i = j
+    n_pos, n_neg = len(pos), len(neg)
+    return (rank_sum - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg)
+
+
+def top_k(scores: dict[int, float], k: int, turns: Sequence[int]) -> set[int]:
+    order = sorted((t for t in turns if scores.get(t, 0) > 0), key=lambda t: -scores[t])
+    return set(order[:k])
+
+
+def score(scores: dict[int, float], ref: set[int], turns: Sequence[int], tolerance: int = 1,
+          threshold: float = 0.5) -> dict:
+    binary = {t for t, v in scores.items() if v >= threshold}
+    own = boundary_f1(binary, ref, turns, tolerance)
+    return {
+        "auc": auc(scores, ref, turns, tolerance),
+        "count_matched_f1": boundary_f1(top_k(scores, len(ref), turns), ref, turns, tolerance)["f1"],
+        "f1": own["f1"],
+        "precision": own["precision"],
+        "recall": own["recall"],
+        "n_pred": own["n_pred"],
+        "n_ref": own["n_ref"],
+        "pk": pk(binary, ref, turns),
+        "windowdiff": windowdiff(binary, ref, turns),
+    }

@@ -3,7 +3,7 @@
 Usage:
     export CANDOR_DATA_DIR=/path/to/candor-data
     export ANTHROPIC_API_KEY=...
-    python annotate_llm.py --prompt prompts/topic_boundaries_v1.txt --limit 5
+    python annotate_llm.py --split dev --limit 5
 
 Outputs one JSON file per transcript to
     outputs/llm/<model>/<prompt name>/<transcript_id>.json
@@ -18,7 +18,8 @@ import os
 import re
 from pathlib import Path
 
-from data import boundaries_by_annotator, format_transcript, load_human_annotations, load_transcript
+from data import boundaries_by_annotator, format_transcript, load_aligned_annotations, load_transcript
+from splits import transcripts_in
 
 DEFAULT_MODEL = os.environ.get("LLM_MODEL", "claude-sonnet-5-5")
 HERE = Path(__file__).parent
@@ -37,9 +38,15 @@ def parse_response(text: str, valid_turns: set[int]) -> list[dict]:
         except (KeyError, TypeError, ValueError):
             continue
         if tid in valid_turns:
-            out.append({"turn_id": tid,
-                        "previous_topic": it.get("previous_topic", ""),
-                        "new_topic": it.get("new_topic", "")})
+            entry = {"turn_id": tid, "new_topic": it.get("new_topic", "")}
+            if "confidence" in it:
+                try:
+                    entry["confidence"] = min(1.0, max(0.0, float(it["confidence"])))
+                except (TypeError, ValueError):
+                    pass
+            if "previous_topic" in it:
+                entry["previous_topic"] = it["previous_topic"]
+            out.append(entry)
     return out
 
 
@@ -58,18 +65,19 @@ def call_model(prompt: str, model: str, temperature: float) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--prompt", default=str(HERE / "prompts" / "topic_boundaries_v1.txt"))
+    ap.add_argument("--prompt", default=str(HERE / "prompts" / "topic_boundaries_v2_graded.txt"))
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--limit", type=int, default=None, help="annotate only the first N transcripts")
-    ap.add_argument("--transcripts", nargs="*", help="specific transcript ids (default: all human-annotated ones)")
+    ap.add_argument("--transcripts", nargs="*", help="specific transcript ids (default: human-annotated transcripts in --split)")
+    ap.add_argument("--split", choices=["dev", "test", "all"], default="dev")
     args = ap.parse_args()
 
     template = Path(args.prompt).read_text()
     out_dir = HERE / "outputs" / "llm" / args.model / Path(args.prompt).stem
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    ids = args.transcripts or sorted(boundaries_by_annotator(load_human_annotations()))
+    ids = args.transcripts or transcripts_in(args.split, boundaries_by_annotator(load_aligned_annotations()))
     if args.limit:
         ids = ids[: args.limit]
 
