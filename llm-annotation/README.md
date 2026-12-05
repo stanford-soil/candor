@@ -10,7 +10,7 @@ The target is the latent construct, where conversations actually change topic. E
 |---|---|
 | Humans (leave-one-out) | Share of the other annotators who marked each turn (transcripts with 2+ annotators) |
 | LLM | `annotate_llm.py` with a prompt from `prompts/`; `topic_boundaries_v2_graded.txt` returns a confidence per boundary |
-| Foote novelty | Embedding-based boundaries from `analysis-full/scripts/1-calculate-foote-novelty.ipynb` (mapping to turns still to do, see `evaluate.load_foote`) |
+| Foote novelty | `foote.py`, a reproduction of `analysis-full/scripts/0-…` and `1-calculate-foote-novelty.ipynb` (all-MiniLM-L6-v2, 4-turn tiles), scored per turn |
 | Random | Uniform random scores |
 
 The prompt in `prompts/topic_boundaries_v1.txt` follows the instructions human annotators saw in `experiment1`, so the LLM and the humans do the same task.
@@ -59,16 +59,18 @@ pytest tests
 
 To try a new prompt, add `prompts/topic_boundaries_v2.txt` (keep the `{transcript}` placeholder) and pass `--prompt`. Each prompt and model writes to its own output folder, so versions can be compared side by side with `evaluate.py --llm folder1 folder2`.
 
-## Current numbers (dense_subset1, 14 transcripts with 2+ annotators, all splits, ±1 turn)
+## Current numbers (dev split, 6 transcripts with 2+ annotators, ±1 turn)
 
-| Method | AUC | Count-matched F1 |
-|---|---|---|
-| Humans (leave-one-out) | 0.64 | 0.38 |
-| Random | 0.50 | 0.19 |
+| Method | AUC | Count-matched F1 | Pk |
+|---|---|---|---|
+| Opus 5.5, `topic_boundaries_v2_graded` | 0.70 | 0.52 | 0.28 |
+| Humans (leave-one-out) | 0.64 | 0.45 | 0.33 |
+| Foote, 4-turn tiles, slide 1, kernel 10 (best of sweep) | 0.56 | 0.20 | 0.57 |
+| Foote, 4-turn tiles, no overlap, kernel 4 (best of sweep) | 0.54 | 0.30 | 0.55 |
+| Random | 0.50 | 0.21 | 0.58 |
 
-Most of these transcripts have only two annotators, so the leave-one-out human score is a single other person's binary marks and understates how predictable the latent boundaries are. `dense_subset2` should add annotators per transcript.
+The Opus 5.5 run used Claude subagents rather than the API, so sampling was not controlled; rerun with `annotate_llm.py` before reporting. Foote kernel sizes 2 to 22 were swept on dev and the best is shown, which favors Foote. Most transcripts have only two annotators, so the leave-one-out human score is one other person's binary marks; `dense_subset2` should add annotators.
 
 ## Open decisions
 
 - Tolerance window (±1 turn is the default).
-- Which Foote kernel and threshold to use as the embedding baseline.

@@ -9,12 +9,12 @@ reference (see metrics.py):
   latent boundary strength, so treat it as a rough ceiling.
 - llm: outputs/llm/<model>/<prompt>/<transcript_id>.json, using each
   boundary's confidence (or 1.0 if the prompt gave none)
-- foote: embedding-based Foote novelty (see load_foote)
+- foote: embedding-based Foote novelty (see foote.py)
 - random: uniform random scores
 
 Usage:
     export CANDOR_DATA_DIR=/path/to/candor-data
-    python evaluate.py --llm outputs/llm/claude-sonnet-5-5/topic_boundaries_v2_graded
+    python evaluate.py --split dev --foote --llm outputs/llm/claude-opus-5-5/topic_boundaries_v2_graded
 """
 
 from __future__ import annotations
@@ -40,13 +40,13 @@ def load_llm(folder: Path) -> dict[str, dict[int, float]]:
     return out
 
 
-def load_foote(path: Path | None) -> dict[str, dict[int, float]]:
-    """TODO: Foote outputs on the Drive (e.g. 0.1_foote_6_kernel_full_sample_tile_4_turn_split_sentences.csv)
-    are at the sentence/tile level. Map novelty values back to turn_ids here (max novelty per turn
-    works as a graded score). Expected return: {transcript_id: {turn_id: score}}."""
-    if path is None:
-        return {}
-    raise NotImplementedError("Map Foote novelty to turn_ids (see docstring).")
+def foote_scores(transcript_ids, kernel: int = 4, slide: int = 4) -> dict[str, dict[int, float]]:
+    """Graded Foote novelty per turn (see foote.py). Defaults are Helen's tiling
+    (4-turn tiles, no overlap) with the kernel size that did best on dev."""
+    from foote import embed_chunks, novelty_scores
+
+    return {t: novelty_scores(*embed_chunks(load_transcript(t)), kernel=kernel, window=4, slide=slide)
+            for t in transcript_ids}
 
 
 def evaluate(human, methods, tolerance: int = 1, n_random: int = 20) -> pd.DataFrame:
@@ -86,7 +86,8 @@ def summarize(df: pd.DataFrame) -> pd.DataFrame:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--llm", nargs="*", default=[], help="one or more LLM output folders")
-    ap.add_argument("--foote", default=None)
+    ap.add_argument("--foote", action="store_true", help="include the Foote novelty baseline")
+    ap.add_argument("--foote-kernel", type=int, default=4)
     ap.add_argument("--tolerance", type=int, default=1)
     ap.add_argument("--split", choices=["dev", "test", "all"], default="dev")
     ap.add_argument("--out", default="outputs/eval/results.csv")
@@ -99,7 +100,8 @@ def main() -> None:
     human = {t: v for t, v in human.items() if t in keep}
     methods = {f"llm:{Path(p).parent.name}/{Path(p).name}": load_llm(Path(p)) for p in args.llm}
     if args.foote:
-        methods["foote"] = load_foote(Path(args.foote))
+        methods[f"foote (kernel {args.foote_kernel})"] = foote_scores(
+            [t for t, v in human.items() if len(v) > 1], kernel=args.foote_kernel)
 
     df = evaluate(human, methods, args.tolerance)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
