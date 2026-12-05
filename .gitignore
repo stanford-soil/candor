@@ -26,3 +26,12 @@ experiment1/server/src/deep-mark-421119-d6b7a348b287.json
 dashboard/src/data/*.csv
 dashboard/src/server/deep-mark-421119-d6b7a348b287.json
 .Rproj.user
+
+# llm-annotation: CANDOR data and model outputs stay out of git
+llm-annotation/outputs/
+llm-annotation/data/
+
+# Python caches
+__pycache__/
+*.pyc
+.pytest_cache/
